@@ -1,5 +1,5 @@
 {
   "clientId": "your-client-id.apps.googleusercontent.com",
   "clientSecret": "your-client-secret",
-  "redirectUri": "http://localhost:8765/oauth2callback"
+  "redirectUri": "http://localhost:8765"
 }

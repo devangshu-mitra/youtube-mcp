@@ -8,6 +8,7 @@
 
 import { createServer } from "node:http";
 import { exec } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { loadConfig, saveToken, AUTH_ENDPOINT, TOKEN_ENDPOINT, READONLY_SCOPE } from "./lib/auth.js";
 
 async function exchangeCodeForTokens(config, code) {
@@ -33,6 +34,11 @@ async function exchangeCodeForTokens(config, code) {
 async function main() {
   const config = loadConfig();
   const redirectUrl = new URL(config.redirectUri);
+  // CSRF/injection guard (RFC 6749 10.12): a random, per-run value that must
+  // round-trip through Google unmodified. Without this, any request that
+  // reaches this callback with a `code` param - not just Google's real
+  // redirect - would get silently exchanged for tokens.
+  const expectedState = randomBytes(16).toString("hex");
 
   const authUrl = new URL(AUTH_ENDPOINT);
   authUrl.searchParams.set("client_id", config.clientId);
@@ -41,11 +47,16 @@ async function main() {
   authUrl.searchParams.set("scope", READONLY_SCOPE);
   authUrl.searchParams.set("access_type", "offline");
   authUrl.searchParams.set("prompt", "consent");
+  authUrl.searchParams.set("state", expectedState);
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, config.redirectUri);
     if (url.pathname !== redirectUrl.pathname) {
       res.writeHead(404).end();
+      return;
+    }
+    if (url.searchParams.get("state") !== expectedState) {
+      res.writeHead(400, { "Content-Type": "text/plain" }).end("State mismatch - ignoring this request.");
       return;
     }
     const code = url.searchParams.get("code");
@@ -76,7 +87,7 @@ async function main() {
     }
   });
 
-  server.listen(Number(redirectUrl.port), () => {
+  server.listen(Number(redirectUrl.port), "127.0.0.1", () => {
     console.log(`Listening on ${config.redirectUri} for the OAuth callback.`);
     console.log(`Opening: ${authUrl.toString()}`);
     console.log("If your browser does not open automatically, paste that URL in yourself.");
