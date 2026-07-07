@@ -218,6 +218,26 @@ test("returns noTranscript when timedtext returns empty body", async (t) => {
   assert.ok(result.reason.includes("empty"));
 });
 
+// Found live 2026-07-07: after enough repeated timedtext calls in a short
+// window, YouTube returns HTTP 429 ("Sorry...") instead of the usual 200 -
+// confirmed independently outside this tool. Without a distinct signal,
+// a 429 and a genuine "no captions" result are indistinguishable to a
+// caller, which risks a nightly batch wrongly concluding a whole batch of
+// videos has no captions when they're actually just being throttled.
+test("returns rateLimited (not noTranscript) when timedtext returns HTTP 429", async (t) => {
+  const fakeYtGet = async () => ({
+    items: [{ snippet: { language: "en", trackKind: "asr" } }],
+  });
+  const fakeFetch = async () => ({ ok: false, status: 429, text: async () => "Sorry..." });
+
+  const { getVideoTranscript } = await import("../lib/transcript.js?ratelimited");
+  const result = await getVideoTranscript("throttledVideo", "en", { youtubeGet: fakeYtGet, fetch: fakeFetch });
+
+  assert.equal(result.rateLimited, true);
+  assert.equal(result.noTranscript, undefined);
+  assert.ok(result.reason.includes("429"));
+});
+
 test("returns noTranscript when captions.list throws (e.g. 403 on rare videos)", async (t) => {
   const fakeYtGet = async () => { throw new Error("HTTP 403 Forbidden"); };
   const fakeFetch = async () => { throw new Error("should not reach timedtext"); };
